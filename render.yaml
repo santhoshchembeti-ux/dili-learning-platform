@@ -2,9 +2,11 @@ services:
   - type: web
     name: dili-api
     runtime: python
+    plan: free
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.9
@@ -15,4 +17,12 @@ services:
       - key: CORS_ORIGINS
         sync: false
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: dili-db
+          property: connectionString
+
+databases:
+  - name: dili-db
+    databaseName: dili
+    user: dili
+    plan: free

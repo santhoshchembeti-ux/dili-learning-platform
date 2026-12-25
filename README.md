@@ -96,10 +96,11 @@ Recommendations are educational suggestions, not learner labels or causal claims
 ## Deployment preparation
 
 - Deploy `frontend` to Vercel or Netlify and set `VITE_API_URL` to the deployed backend HTTPS URL.
-- The Render Blueprint sets `DILI_ENVIRONMENT=production` and generates `JWT_SECRET`. Keep the generated secret private.
+- The Render Blueprint is configured for a no-cost demo: a free web service plus a free PostgreSQL database. The free web service may sleep after 15 minutes idle; the free database expires after 30 days, so its data may be deleted.
+- The Blueprint sets `DILI_ENVIRONMENT=production`, generates `JWT_SECRET`, and wires `DATABASE_URL` to its Postgres service. Keep the generated secret private.
 - Set `CORS_ORIGINS` to the exact deployed frontend origin(s); wildcard origins are rejected in production.
-- Set `DATABASE_URL` to a persistent PostgreSQL URL. Startup rejects SQLite in production.
 - The service start command is `uvicorn main:app --host 0.0.0.0 --port $PORT`.
+- For long-term use, switch to paid Render compute and PostgreSQL plans after reviewing the current pricing; do not use the free database for records you need to keep.
 - Keep secrets in the hosting provider's environment settings, never in frontend source.
 
 ## Important production limitations
