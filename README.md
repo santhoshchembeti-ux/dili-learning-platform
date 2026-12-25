@@ -4,14 +4,17 @@ DILI is a learner-centred educational support prototype. It records practice out
 
 ## Existing project inspected
 
-The supplied ZIP contained a React + Vite frontend and a FastAPI + SQLite backend. The existing dashboard, learner creation, mathematics practice, progress history, and API wiring have been preserved. The backend has been expanded rather than replaced.
+The supplied ZIP contained a React + Vite frontend and a FastAPI + SQLite backend. The existing dashboard, learner creation, practice, progress history, and API wiring have been preserved. The backend has been expanded rather than replaced.
 
 ## Current features
 
-- Responsive React dashboard with Overview, Practice, Learners, and Progress views
+- Responsive React dashboard with Overview, Practice, Videos, History, Learners, and Progress views
 - Create and switch between learner profiles
-- Visual, audio-supported, text, and interactive explanation-format preferences
-- Short mathematics practice bank with answer feedback
+- Sixteen original practice questions across Mathematics, English, Science, and Social Studies
+- Illustrated questions and answer cues, browser read-aloud, written prompts, and animated step-by-step hints
+- Subject-aware answer recording, recommendation evidence, progress, and filterable full learning history
+- Curated external video-lesson collections by subject
+- Optional browser speech helper for hints, repeats, and first steps, with text alternatives
 - SQLite persistence for learners and practice records
 - Rule-based adaptive recommendations using accuracy, recent outcomes, response time, and format-level evidence
 - Editable reading-style and text-scale settings loaded/saved through the learner profile API
@@ -32,6 +35,13 @@ python -m unittest discover -s tests -v -t .
 ```
 
 They exercise the adaptive thresholds, account authentication and per-account learner isolation, input validation, editable profile settings, answer timing, learner feedback, and learner-to-practice-to-recommendation flow using isolated SQLite databases.
+
+Run the frontend data/voice-guide tests and production build from `frontend`:
+
+```powershell
+npm test
+npm run build
+```
 
 ## Run locally
 
@@ -90,7 +100,7 @@ The Vite development server proxies API requests, so production CORS settings re
 
 All learner-data endpoints and `/auth/me` require the signed-in account's bearer token. Account registration/login, health, and API schema documentation are public. The frontend keeps the short-lived token in session storage and clears it when it expires.
 
-Google sign-in uses Google Identity Services. Create a Google OAuth web client ID, set it as `GOOGLE_CLIENT_ID` in the backend environment and `VITE_GOOGLE_CLIENT_ID` in the frontend build environment, and add each frontend URL to the Google OAuth authorized JavaScript origins. The frontend client ID is public; do not put a client secret in frontend variables. Google tokens are verified by the backend, and only verified Google email addresses can sign in. Existing accounts with the same verified email are linked.
+Google sign-in uses Google Identity Services. Create one Google OAuth Web client ID, set it as `GOOGLE_CLIENT_ID` in Render and `VITE_GOOGLE_CLIENT_ID` in Vercel, and add the deployed frontend origin to Google OAuth authorized JavaScript origins. Both values are required for sign-in to work. The frontend client ID is public; do not put a client secret in frontend variables. Google tokens are verified by the backend, and only verified Google email addresses can sign in. Existing accounts with the same verified email are linked.
 
 ## Adaptive engine
 
@@ -120,6 +130,8 @@ Recommendations are educational suggestions, not learner labels or causal claims
 
 ## Important production limitations
 
-This project remains a functional prototype, not a production-ready service for real student records. It now has email/password accounts, short-lived bearer tokens, password hashing, and account-scoped learner access. However, account registration is open and there is no email verification, password recovery, MFA, login rate limiting, role-based access, teacher/guardian roles, or consent workflow. Classroom management, curriculum authoring, a conversational learning assistant, and learner data export/deletion controls are also not implemented. The frontend keeps bearer tokens in session storage; an XSS vulnerability could expose an active token. The practice bank is only six sample mathematics questions. Audio is a format preference; speech synthesis and transcription are not wired.
+This project remains a functional prototype, not a production-ready service for real student records. It now has email/password accounts, short-lived bearer tokens, password hashing, and account-scoped learner access. However, account registration is open and there is no email verification, password recovery, MFA, login rate limiting, role-based access, teacher/guardian roles, or consent workflow. Classroom management, curriculum authoring, and learner data export/deletion controls are not implemented. The frontend keeps bearer tokens in session storage; an XSS vulnerability could expose an active token.
 
-The current free Render demo backend is live at `https://dili-api.onrender.com`; its free PostgreSQL database expires after 30 days and may be deleted. The frontend remains a local Vite app unless separately deployed. Existing legacy learner rows receive an unassigned `owner_id` during migration and are not visible through account-scoped routes; do not reuse a database with learner records until ownership has been migrated deliberately. Before real-student use, add verified account recovery and abuse controls, role/consent workflows, data export/deletion, encryption and backups, audit logging, and independent accessibility, privacy, and security reviews. Use fictional data only until then; do not enter sensitive real learner information.
+The practice bank has 16 original sample questions across four subjects; it is not a full curriculum. The interface uses gentle CSS 3D depth and animation, with reduced-motion support. The learning buddy offers quick prompts and bounded, question-specific responses through browser speech APIs; it is **not connected to a generative AI model**. Speech recognition may be processed by the browser's speech service when the learner explicitly starts microphone input. DILI does not save or send the transcript. Video resources open external educational sites rather than embedding or reviewing individual videos. Accessibility improvements include labeled controls, keyboard focus styles, picture descriptions, status announcements, and reduced-motion support, but the site has not had an independent WCAG audit or testing with autistic learners.
+
+The current free Render demo backend is live at `https://dili-api.onrender.com`; its free PostgreSQL database expires after 30 days and may be deleted. The frontend is deployed at the Vercel URL above. The app imposes no fixed profile-count limit; practical capacity depends on the hosting and database plan. Existing legacy learner rows receive an unassigned `owner_id` during migration and are not visible through account-scoped routes; do not reuse a database with learner records until ownership has been migrated deliberately. Before real-student use, add verified account recovery and abuse controls, role/consent workflows, data export/deletion, encryption and backups, audit logging, and independent accessibility, privacy, and security reviews. Use fictional data only until then; do not enter sensitive real learner information.
