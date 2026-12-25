@@ -228,6 +228,97 @@ class ApiFlowTests(unittest.TestCase):
         self.assertNotEqual(stored_account.password_hash, "a-strong-password-123")
         self.assertEqual(client.get("/auth/me", headers=first_headers).json()["email"], "first@example.com")
 
+    def test_google_sign_in_creates_and_reuses_verified_account(self):
+        def override_get_db():
+            db = sessionmaker(bind=self.engine)()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        main.app.dependency_overrides[main.get_db] = override_get_db
+        client = TestClient(main.app)
+        claims = {
+            "sub": "google-subject-123",
+            "email": "Google.User@example.com",
+            "email_verified": True,
+        }
+        with patch.dict(os.environ, {"GOOGLE_CLIENT_ID": "test-client-id"}), patch(
+            "main.google_id_token.verify_oauth2_token",
+            return_value=claims,
+        ):
+            first = client.post("/auth/google", json={"credential": "test-id-token"})
+            second = client.post("/auth/google", json={"credential": "test-id-token"})
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(first.json()["account"]["id"], second.json()["account"]["id"])
+        account = self.session.query(Account).filter_by(email="google.user@example.com").one()
+        self.assertEqual(account.google_sub, "google-subject-123")
+        self.assertNotEqual(account.password_hash, "test-id-token")
+
+    def test_google_sign_in_links_verified_email_and_rejects_unverified_email(self):
+        def override_get_db():
+            db = sessionmaker(bind=self.engine)()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        main.app.dependency_overrides[main.get_db] = override_get_db
+        client = TestClient(main.app)
+        with patch.dict(os.environ, {"GOOGLE_CLIENT_ID": "test-client-id"}), patch(
+            "main.google_id_token.verify_oauth2_token",
+            return_value={
+                "sub": "google-owner-subject",
+                "email": "OWNER@example.com",
+                "email_verified": True,
+            },
+        ):
+            linked = client.post("/auth/google", json={"credential": "test-id-token"})
+
+        self.assertEqual(linked.status_code, 200)
+        self.assertEqual(linked.json()["account"]["id"], self.account.id)
+        self.session.refresh(self.account)
+        self.assertEqual(self.account.google_sub, "google-owner-subject")
+
+        with patch.dict(os.environ, {"GOOGLE_CLIENT_ID": "test-client-id"}), patch(
+            "main.google_id_token.verify_oauth2_token",
+            return_value={
+                "sub": "unverified-subject",
+                "email": "unverified@example.com",
+                "email_verified": False,
+            },
+        ):
+            unverified = client.post("/auth/google", json={"credential": "test-id-token"})
+
+        self.assertEqual(unverified.status_code, 401)
+        self.assertIsNone(self.session.query(Account).filter_by(email="unverified@example.com").first())
+
+    def test_google_sign_in_requires_client_id_and_rejects_invalid_token(self):
+        def override_get_db():
+            db = sessionmaker(bind=self.engine)()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        main.app.dependency_overrides[main.get_db] = override_get_db
+        client = TestClient(main.app)
+        with patch.dict(os.environ, {"GOOGLE_CLIENT_ID": ""}), patch(
+            "main.google_id_token.verify_oauth2_token"
+        ) as verify:
+            unconfigured = client.post("/auth/google", json={"credential": "test-id-token"})
+        self.assertEqual(unconfigured.status_code, 503)
+        verify.assert_not_called()
+
+        with patch.dict(os.environ, {"GOOGLE_CLIENT_ID": "test-client-id"}), patch(
+            "main.google_id_token.verify_oauth2_token",
+            side_effect=ValueError("Invalid token"),
+        ):
+            invalid = client.post("/auth/google", json={"credential": "invalid-id-token"})
+        self.assertEqual(invalid.status_code, 401)
+
     def test_production_refuses_missing_secret_and_ephemeral_database(self):
         with patch.object(main, "environment", "production"), patch.dict(
             os.environ,
@@ -247,6 +338,10 @@ class ApiFlowTests(unittest.TestCase):
         legacy_engine = create_engine("sqlite://")
         with legacy_engine.begin() as connection:
             connection.execute(text(
+                "CREATE TABLE accounts (id INTEGER PRIMARY KEY, email VARCHAR(320) NOT NULL UNIQUE, "
+                "password_hash VARCHAR(255) NOT NULL, created_at TIMESTAMP NOT NULL)"
+            ))
+            connection.execute(text(
                 "CREATE TABLE students (id INTEGER PRIMARY KEY, name VARCHAR NOT NULL, "
                 "age INTEGER NOT NULL, support_needs VARCHAR NOT NULL, "
                 "preferred_format VARCHAR NOT NULL)"
@@ -263,8 +358,12 @@ class ApiFlowTests(unittest.TestCase):
 
         student_columns = {column["name"] for column in inspect(legacy_engine).get_columns("students")}
         record_columns = {column["name"] for column in inspect(legacy_engine).get_columns("learning_records")}
+        account_columns = {column["name"] for column in inspect(legacy_engine).get_columns("accounts")}
+        account_indexes = {index["name"] for index in inspect(legacy_engine).get_indexes("accounts")}
         self.assertTrue({"owner_id", "reading_preference", "font_scale", "created_at"} <= student_columns)
         self.assertTrue({"topic", "feedback", "lesson_completed", "created_at"} <= record_columns)
+        self.assertIn("google_sub", account_columns)
+        self.assertIn("uq_accounts_google_sub", account_indexes)
         legacy_engine.dispose()
 
 

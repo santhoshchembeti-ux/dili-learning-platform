@@ -15,6 +15,8 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ORIGINS
+        value: https://frontend-gold-ten-zk2ef49xcg.vercel.app,https://frontend-team-alpha-c1b0.vercel.app
+      - key: GOOGLE_CLIENT_ID
         sync: false
       - key: DATABASE_URL
         fromDatabase:

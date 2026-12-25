@@ -14,10 +14,42 @@ const formats = [{id:'visual',label:'Visual',icon:Image,desc:'Diagrams and visua
 const emptyForm = {name:'',age:10,support_needs:'Not specified',preferred_format:'visual'}
 export default function App(){
  const [accessToken,setAccessToken]=useState(()=>sessionStorage.getItem('dili_access_token')||''),[authMode,setAuthMode]=useState('login'),[authForm,setAuthForm]=useState({email:'',password:''}),[authBusy,setAuthBusy]=useState(false),[authError,setAuthError]=useState(''),[account,setAccount]=useState(null)
+ const [googleScriptError,setGoogleScriptError]=useState(''),googleButtonRef=useRef(null),googleInitialized=useRef(false)
+ const googleClientId=import.meta.env.VITE_GOOGLE_CLIENT_ID||''
  const [students,setStudents]=useState([]),[selected,setSelected]=useState(''),[recommendation,setRecommendation]=useState(null),[notice,setNotice]=useState(''),[form,setForm]=useState(emptyForm),[questionIndex,setQuestionIndex]=useState(0),[choice,setChoice]=useState(''),[format,setFormat]=useState(''),[busy,setBusy]=useState(false),[tab,setTab]=useState('Overview'),[history,setHistory]=useState([]),[showMobile,setShowMobile]=useState(false),[showAnswer,setShowAnswer]=useState(false),[lockedQuestion,setLockedQuestion]=useState(null),[lockedDifficulty,setLockedDifficulty]=useState(null),[profilePreferences,setProfilePreferences]=useState(null),[savingPreferences,setSavingPreferences]=useState(false),[recordId,setRecordId]=useState(null),[feedback,setFeedback]=useState(null),[savingFeedback,setSavingFeedback]=useState(false)
  const answerStartedAt=useRef(null)
  async function api(path,options={}){const headers={...(options.headers||{}),Authorization:`Bearer ${accessToken}`};const response=await fetch(`${API}${path}`,{...options,headers});if(response.status===401&&accessToken){sessionStorage.removeItem('dili_access_token');setAccessToken('');setAccount(null);setSelected('');setStudents([]);setNotice('Your session has expired. Sign in again to continue.')}return response}
  async function authenticate(e){e.preventDefault();setAuthBusy(true);setAuthError('');try{const response=await fetch(`${API}/auth/${authMode==='register'?'register':'login'}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(authForm)});const result=await response.json();if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Could not sign in with those details.');sessionStorage.setItem('dili_access_token',result.access_token);setAccount(result.account);setAccessToken(result.access_token);setAuthForm({email:'',password:''})}catch(error){setAuthError(error.message||'Could not reach the DILI API. Check the connection and try again.')}finally{setAuthBusy(false)}}
+ useEffect(()=>{
+  if(!googleClientId||authMode!=='login')return
+  const script=document.getElementById('google-identity-services')
+  const renderButton=()=>{
+   const identity=window.google?.accounts?.id
+   if(!identity||!googleButtonRef.current)return
+   if(!googleInitialized.current){
+    identity.initialize({client_id:googleClientId,callback:async credentialResponse=>{
+     const credential=credentialResponse?.credential
+     if(!credential){setAuthError('Google did not return a sign-in credential.');return}
+     setAuthBusy(true);setAuthError('')
+     try{
+      const response=await fetch(`${API}/auth/google`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({credential})})
+      const result=await response.json()
+      if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Could not sign in with Google.')
+      sessionStorage.setItem('dili_access_token',result.access_token);setAccount(result.account);setAccessToken(result.access_token);setAuthForm({email:'',password:''})
+     }catch(error){setAuthError(error.message||'Could not reach the DILI API. Check the connection and try again.')}
+     finally{setAuthBusy(false)}
+    }})
+    googleInitialized.current=true
+   }
+   googleButtonRef.current.replaceChildren()
+   identity.renderButton(googleButtonRef.current,{theme:'outline',size:'large',text:'continue_with',shape:'rectangular',width:googleButtonRef.current.clientWidth||344})
+  }
+  const handleScriptError=()=>setGoogleScriptError('Google sign-in could not load. Check your connection and try again.')
+  if(window.google?.accounts?.id)renderButton()
+  else script?.addEventListener('load',renderButton,{once:true})
+  script?.addEventListener('error',handleScriptError,{once:true})
+  return()=>{script?.removeEventListener('load',renderButton);script?.removeEventListener('error',handleScriptError);googleButtonRef.current?.replaceChildren()}
+ },[authMode,googleClientId])
  function signOut(){sessionStorage.removeItem('dili_access_token');setAccessToken('');setAccount(null);setStudents([]);setSelected('');setRecommendation(null);setHistory([]);setProfilePreferences(null)}
  const active=students.find(s=>String(s.id)===String(selected))
  const currentFormat=format||recommendation?.recommendation||active?.preferred_format||'visual'
@@ -42,7 +74,7 @@ export default function App(){
  function next(){setQuestionIndex((questionIndex+1)%practiceQuestions.length);setChoice('');setShowAnswer(false);setLockedQuestion(null);setLockedDifficulty(null);setRecordId(null);setFeedback(null)}
  const accuracy=recommendation?.accuracy, done=history.length, correct=history.filter(x=>x.correct===1||x.correct===true).length
  const nav=[['Overview',LayoutDashboard],['Practice',BookOpen],['Learners',Users],['Progress',ChartNoAxesCombined]]
- if(!accessToken)return <div className="auth-page"><section className="auth-card" aria-labelledby="auth-title"><div className="auth-brand"><div className="brand-mark"><Brain size={23}/></div><div><b>DILI</b><small>LEARNING INTELLIGENCE</small></div></div><h1 id="auth-title">{authMode==='register'?'Create your account':'Welcome back'}</h1><p className="auth-subtitle">Your learner profiles and practice records are private to your account.</p><form className="form-stack" onSubmit={authenticate}><Field label="Email"><input className="control" type="email" autoComplete="email" required maxLength="320" value={authForm.email} onChange={e=>setAuthForm({...authForm,email:e.target.value})}/></Field><Field label="Password"><input className="control" type="password" autoComplete={authMode==='register'?'new-password':'current-password'} required minLength={authMode==='register'?12:1} maxLength="128" value={authForm.password} onChange={e=>setAuthForm({...authForm,password:e.target.value})}/></Field>{authMode==='register'&&<p className="form-note">Use at least 12 characters. Passwords are securely hashed.</p>}{authError&&<p className="auth-error" role="alert">{authError}</p>}<button className="primary-btn" disabled={authBusy}>{authBusy?'Please wait…':authMode==='register'?'Create account':'Sign in'} <ArrowRight size={16}/></button></form><p className="auth-switch">{authMode==='register'?'Already have an account?':'New to DILI?'} <button type="button" onClick={()=>{setAuthMode(authMode==='register'?'login':'register');setAuthError('')}}>{authMode==='register'?'Sign in':'Create account'}</button></p></section></div>
+ if(!accessToken)return <div className="auth-page"><section className="auth-card" aria-labelledby="auth-title"><div className="auth-brand"><div className="brand-mark"><Brain size={23}/></div><div><b>DILI</b><small>LEARNING INTELLIGENCE</small></div></div><h1 id="auth-title">{authMode==='register'?'Create your account':'Welcome back'}</h1><p className="auth-subtitle">Your learner profiles and practice records are private to your account.</p><form className="form-stack" onSubmit={authenticate}><Field label="Email"><input className="control" type="email" autoComplete="email" required maxLength="320" value={authForm.email} onChange={e=>setAuthForm({...authForm,email:e.target.value})}/></Field><Field label="Password"><input className="control" type="password" autoComplete={authMode==='register'?'new-password':'current-password'} required minLength={authMode==='register'?12:1} maxLength="128" value={authForm.password} onChange={e=>setAuthForm({...authForm,password:e.target.value})}/></Field>{authMode==='register'&&<p className="form-note">Use at least 12 characters. Passwords are securely hashed.</p>}{authError&&<p className="auth-error" role="alert">{authError}</p>}<button className="primary-btn" disabled={authBusy}>{authBusy?'Please wait…':authMode==='register'?'Create account':'Sign in'} <ArrowRight size={16}/></button></form>{authMode==='login'&&<><div className="auth-divider"><span>or</span></div>{googleClientId?<><div className="google-button-slot" ref={googleButtonRef}/>{googleScriptError&&<p className="auth-error" role="alert">{googleScriptError}</p>}</>:<><button type="button" className="google-fallback" disabled><span aria-hidden="true">G</span> Sign in with Google</button><p className="google-setup-note">Google sign-in needs an OAuth client ID before it can be enabled.</p></>}</>}<p className="auth-switch">{authMode==='register'?'Already have an account?':'New to DILI?'} <button type="button" onClick={()=>{setAuthMode(authMode==='register'?'login':'register');setAuthError('')}}>{authMode==='register'?'Sign in':'Create account'}</button></p></section></div>
  return <div className="app-shell">
   <a className="skip-link" href="#main-content">Skip to content</a><aside className={`sidebar ${showMobile?'sidebar-open':''}`}><div className="brand"><div className="brand-mark"><Brain size={23}/></div><div><b>DILI</b><small>LEARNING INTELLIGENCE</small></div><button className="mobile-close" aria-label="Close navigation" onClick={()=>setShowMobile(false)}><X size={19}/></button></div>
    <div className="workspace-label">WORKSPACE</div><nav aria-label="Main navigation">{nav.map(([n,I])=><button key={n} onClick={()=>{setTab(n);setShowMobile(false)}} className={`nav-link ${tab===n?'nav-active':''}`} aria-current={tab===n?'page':undefined}><I size={18}/>{n}{n==='Learners'&&<span className="nav-count">{students.length}</span>}</button>)}</nav>

@@ -1,4 +1,5 @@
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Literal
 import jwt
@@ -6,6 +7,9 @@ from email_validator import EmailNotValidError, validate_email
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from google.auth.exceptions import TransportError
+from google.auth.transport.requests import Request as GoogleRequest
+from google.oauth2 import id_token as google_id_token
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pwdlib import PasswordHash
 from sqlalchemy import inspect, text
@@ -86,6 +90,10 @@ class AccountLogin(BaseModel):
             raise ValueError("Enter a valid email address") from error
 
 
+class GoogleLogin(BaseModel):
+    credential: str = Field(min_length=1, max_length=8192)
+
+
 class StudentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     age: int = Field(ge=5, le=25)
@@ -151,6 +159,9 @@ def initialize_database():
     Base.metadata.create_all(bind=engine)
     inspector = inspect(engine)
     with engine.begin() as conn:
+        account_columns = {c["name"] for c in inspector.get_columns("accounts")}
+        if "google_sub" not in account_columns:
+            conn.execute(text("ALTER TABLE accounts ADD COLUMN google_sub VARCHAR(255)"))
         student_columns = {c["name"] for c in inspector.get_columns("students")}
         if "owner_id" not in student_columns:
             conn.execute(text(
@@ -173,6 +184,8 @@ def initialize_database():
         ]:
             if name not in record_columns:
                 conn.execute(text(f"ALTER TABLE learning_records ADD COLUMN {name} {sql_type} DEFAULT {default}"))
+    google_index = next(index for index in Account.__table__.indexes if index.name == "uq_accounts_google_sub")
+    google_index.create(bind=engine, checkfirst=True)
     owner_index = next(index for index in Student.__table__.indexes if index.name == "ix_students_owner_id")
     owner_index.create(bind=engine, checkfirst=True)
 
@@ -215,6 +228,61 @@ def login_account(payload: AccountLogin, db: Session = Depends(get_db)):
     account = db.query(Account).filter(Account.email == payload.email).first()
     if not account or not password_hasher.verify(payload.password, account.password_hash):
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
+    return auth_response(account)
+
+
+@app.post("/auth/google")
+def login_with_google(payload: GoogleLogin, db: Session = Depends(get_db)):
+    client_id = os.getenv("GOOGLE_CLIENT_ID")
+    if not client_id:
+        raise HTTPException(status_code=503, detail="Google sign-in is not configured")
+    try:
+        claims = google_id_token.verify_oauth2_token(
+            payload.credential,
+            GoogleRequest(),
+            client_id,
+        )
+    except ValueError:
+        raise HTTPException(status_code=401, detail="Google credential is invalid or expired")
+    except TransportError:
+        raise HTTPException(status_code=503, detail="Could not verify the Google credential")
+
+    subject = claims.get("sub")
+    raw_email = claims.get("email")
+    if not isinstance(subject, str) or not subject or claims.get("email_verified") is not True or not isinstance(raw_email, str):
+        raise HTTPException(status_code=401, detail="Google account must have a verified email")
+    try:
+        email = validate_email(raw_email, check_deliverability=False).normalized.lower()
+    except EmailNotValidError:
+        raise HTTPException(status_code=401, detail="Google account email is invalid")
+
+    account = db.query(Account).filter(Account.google_sub == subject).first()
+    if account:
+        if account.email != email:
+            email_account = db.query(Account).filter(Account.email == email).first()
+            if email_account and email_account.id != account.id:
+                raise HTTPException(status_code=409, detail="This Google email belongs to another account")
+            account.email = email
+    else:
+        account = db.query(Account).filter(Account.email == email).first()
+        if account:
+            if account.google_sub and account.google_sub != subject:
+                raise HTTPException(status_code=409, detail="This email is linked to another Google account")
+            account.google_sub = subject
+        else:
+            account = Account(
+                email=email,
+                password_hash=password_hasher.hash(secrets.token_urlsafe(48)),
+                google_sub=subject,
+            )
+            db.add(account)
+
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Could not link this Google account")
+    db.refresh(account)
     return auth_response(account)
 
 

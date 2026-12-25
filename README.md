@@ -62,6 +62,15 @@ npm run dev
 
 Open the Vite URL shown in the terminal (normally http://localhost:5173). API docs: http://127.0.0.1:8000/docs.
 
+To use the deployed demo API from the local frontend, create `frontend/.env.local` with:
+
+```env
+VITE_API_URL=http://127.0.0.1:5173
+DILI_API_PROXY_TARGET=https://dili-api.onrender.com
+```
+
+The Vite development server proxies API requests, so production CORS settings remain HTTPS-only. Restart Vite after changing this file. Use fictional learner data only.
+
 ## API endpoints
 
 | Method | Endpoint | Purpose |
@@ -69,6 +78,7 @@ Open the Vite URL shown in the terminal (normally http://localhost:5173). API do
 | GET | `/health` | API and database health |
 | POST | `/auth/register` | Create an account and return a short-lived access token |
 | POST | `/auth/login` | Sign in and return a short-lived access token |
+| POST | `/auth/google` | Verify a Google ID token and sign in or link a verified-email account |
 | GET | `/auth/me` | Read the signed-in account |
 | GET / POST | `/students` | List or create learner profiles |
 | GET / PUT | `/students/{id}/profile` | Read or update learning preferences |
@@ -79,6 +89,8 @@ Open the Vite URL shown in the terminal (normally http://localhost:5173). API do
 | GET | `/students/{id}/analytics` | Subject and overall analytics |
 
 All learner-data endpoints and `/auth/me` require the signed-in account's bearer token. Account registration/login, health, and API schema documentation are public. The frontend keeps the short-lived token in session storage and clears it when it expires.
+
+Google sign-in uses Google Identity Services. Create a Google OAuth web client ID, set it as `GOOGLE_CLIENT_ID` in the backend environment and `VITE_GOOGLE_CLIENT_ID` in the frontend build environment, and add each frontend URL to the Google OAuth authorized JavaScript origins. The frontend client ID is public; do not put a client secret in frontend variables. Google tokens are verified by the backend, and only verified Google email addresses can sign in. Existing accounts with the same verified email are linked.
 
 ## Adaptive engine
 
@@ -93,13 +105,16 @@ The current intelligence layer is explicitly `transparent_rules_v1`, not a train
 
 Recommendations are educational suggestions, not learner labels or causal claims. A learner can choose a different format in the practice view; this overrides the suggestion for that session. Reading style and text/content scale are editable in the learner view and applied to the active experience.
 
-## Deployment preparation
+## Deployment
 
-- Deploy `frontend` to Vercel or Netlify and set `VITE_API_URL` to the deployed backend HTTPS URL.
+- The public frontend is deployed at [https://frontend-gold-ten-zk2ef49xcg.vercel.app](https://frontend-gold-ten-zk2ef49xcg.vercel.app); its Vercel production build uses `VITE_API_URL=https://dili-api.onrender.com`.
+- The source repository is private: [santhoshchembeti-ux/dili-learning-platform](https://github.com/santhoshchembeti-ux/dili-learning-platform).
+- The Render API is available at [https://dili-api.onrender.com](https://dili-api.onrender.com), with health status at `/health`.
 - The Render Blueprint is configured for a no-cost demo: a free web service plus a free PostgreSQL database. The free web service may sleep after 15 minutes idle; the free database expires after 30 days, so its data may be deleted.
 - The Blueprint sets `DILI_ENVIRONMENT=production`, generates `JWT_SECRET`, and wires `DATABASE_URL` to its Postgres service. Keep the generated secret private.
-- Set `CORS_ORIGINS` to the exact deployed frontend origin(s); wildcard origins are rejected in production.
+- `CORS_ORIGINS` is restricted to the Vercel frontend origins; wildcard origins are rejected in production.
 - The service start command is `uvicorn main:app --host 0.0.0.0 --port $PORT`.
+- Google sign-in code is included but requires a Google OAuth web client ID in both frontend and backend environments before the button can be enabled.
 - For long-term use, switch to paid Render compute and PostgreSQL plans after reviewing the current pricing; do not use the free database for records you need to keep.
 - Keep secrets in the hosting provider's environment settings, never in frontend source.
 
@@ -107,4 +122,4 @@ Recommendations are educational suggestions, not learner labels or causal claims
 
 This project remains a functional prototype, not a production-ready service for real student records. It now has email/password accounts, short-lived bearer tokens, password hashing, and account-scoped learner access. However, account registration is open and there is no email verification, password recovery, MFA, login rate limiting, role-based access, teacher/guardian roles, or consent workflow. Classroom management, curriculum authoring, a conversational learning assistant, and learner data export/deletion controls are also not implemented. The frontend keeps bearer tokens in session storage; an XSS vulnerability could expose an active token. The practice bank is only six sample mathematics questions. Audio is a format preference; speech synthesis and transcription are not wired.
 
-The deployment template is preparation only: no service has been provisioned and no deployed migration or production smoke test has been performed. Existing legacy learner rows receive an unassigned `owner_id` during migration and are not visible through account-scoped routes; do not reuse a database with learner records until ownership has been migrated deliberately. Before real-student use, add verified account recovery and abuse controls, role/consent workflows, data export/deletion, encryption and backups, audit logging, and independent accessibility, privacy, and security reviews. Use fictional data only until then; do not enter sensitive real learner information.
+The current free Render demo backend is live at `https://dili-api.onrender.com`; its free PostgreSQL database expires after 30 days and may be deleted. The frontend remains a local Vite app unless separately deployed. Existing legacy learner rows receive an unassigned `owner_id` during migration and are not visible through account-scoped routes; do not reuse a database with learner records until ownership has been migrated deliberately. Before real-student use, add verified account recovery and abuse controls, role/consent workflows, data export/deletion, encryption and backups, audit logging, and independent accessibility, privacy, and security reviews. Use fictional data only until then; do not enter sensitive real learner information.

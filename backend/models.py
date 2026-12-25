@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, Boolean
+from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, Boolean, Index
 from sqlalchemy.orm import relationship
 from database import Base
 
@@ -9,8 +9,10 @@ class Account(Base):
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String(320), nullable=False, unique=True, index=True)
     password_hash = Column(String(255), nullable=False)
+    google_sub = Column(String(255), nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     students = relationship("Student", back_populates="owner", cascade="all, delete-orphan")
+    __table_args__ = (Index("uq_accounts_google_sub", "google_sub", unique=True),)
 
 
 class Student(Base):
