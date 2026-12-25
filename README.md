@@ -1,0 +1,109 @@
+# DILI — Dynamic Individual Learning Intelligence
+
+DILI is a learner-centred educational support prototype. It records practice outcomes and uses a transparent, rule-based engine to suggest explanation formats and next learning steps. It does **not** diagnose autism, ADHD, dyslexia, dyscalculia, or any other condition. A support-needs field is optional context only.
+
+## Existing project inspected
+
+The supplied ZIP contained a React + Vite frontend and a FastAPI + SQLite backend. The existing dashboard, learner creation, mathematics practice, progress history, and API wiring have been preserved. The backend has been expanded rather than replaced.
+
+## Current features
+
+- Responsive React dashboard with Overview, Practice, Learners, and Progress views
+- Create and switch between learner profiles
+- Visual, audio-supported, text, and interactive explanation-format preferences
+- Short mathematics practice bank with answer feedback
+- SQLite persistence for learners and practice records
+- Rule-based adaptive recommendations using accuracy, recent outcomes, response time, and format-level evidence
+- Editable reading-style and text-scale settings loaded/saved through the learner profile API
+- Measured answer duration and optional learner feedback, with feedback-aware next-step suggestions
+- Learning history, analytics, and health-check endpoints
+- Email/password accounts with Argon2 password hashing and 30-minute bearer tokens
+- Account-scoped learner profiles and learning records; users cannot read or modify another account's learners
+- Environment-configured API URL, CORS origins, and database URL
+- Additive SQLite and PostgreSQL schema migration for existing prototype databases
+
+## Tests
+
+Run the backend unit and API-flow tests from the `backend` directory:
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python -m unittest discover -s tests -v -t .
+```
+
+They exercise the adaptive thresholds, account authentication and per-account learner isolation, input validation, editable profile settings, answer timing, learner feedback, and learner-to-practice-to-recommendation flow using isolated SQLite databases.
+
+## Run locally
+
+Requirements: Node.js 18+ and Python 3.10+.
+
+### Backend (Windows PowerShell)
+
+```powershell
+cd backend
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+$env:JWT_SECRET = (py -c "import secrets; print(secrets.token_urlsafe(48))")
+$env:CORS_ORIGINS="http://localhost:5173,http://127.0.0.1:5173"
+uvicorn main:app --reload --host 127.0.0.1 --port 8000
+```
+
+The local development secret above is temporary. Do not copy it into source control or reuse it in production.
+
+### Frontend (new terminal)
+
+```powershell
+cd frontend
+npm install
+Copy-Item .env.example .env
+npm run dev
+```
+
+Open the Vite URL shown in the terminal (normally http://localhost:5173). API docs: http://127.0.0.1:8000/docs.
+
+## API endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/health` | API and database health |
+| POST | `/auth/register` | Create an account and return a short-lived access token |
+| POST | `/auth/login` | Sign in and return a short-lived access token |
+| GET | `/auth/me` | Read the signed-in account |
+| GET / POST | `/students` | List or create learner profiles |
+| GET / PUT | `/students/{id}/profile` | Read or update learning preferences |
+| POST | `/answers` | Store a practice interaction |
+| PUT | `/students/{id}/answers/{record_id}/feedback` | Save or update explicit feedback for one answer |
+| GET | `/students/{id}/recommendation` | Generate adaptive recommendation |
+| GET | `/students/{id}/history` | Read learning history |
+| GET | `/students/{id}/analytics` | Subject and overall analytics |
+
+All learner-data endpoints and `/auth/me` require the signed-in account's bearer token. Account registration/login, health, and API schema documentation are public. The frontend keeps the short-lived token in session storage and clears it when it expires.
+
+## Adaptive engine
+
+The current intelligence layer is explicitly `transparent_rules_v1`, not a trained machine-learning model. It:
+
+1. Reports overall accuracy and uses the latest five answers for difficulty suggestions.
+2. Keeps the learner's chosen explanation format unless at least three recent results exist in both that format and another, and the other format performs at least 20 percentage points better.
+3. Leaves difficulty at starter until there are five answers; then suggests a next step at 80%+ recent accuracy, simpler practice at 40% or below, and supported practice otherwise.
+4. Measures elapsed time from question display to answer submission. It may suggest a break when the latest timed answers average over 90 seconds and recent accuracy is below 80%.
+5. Uses optional learner feedback: one “not helpful” response suggests an alternative explanation; two recent such responses invite the learner to choose another format or support. Helpful/neutral feedback is retained as evidence without being treated as an accuracy score.
+6. Returns the rule identifier, sample size, format- and feedback-level evidence, and a plain-language rationale.
+
+Recommendations are educational suggestions, not learner labels or causal claims. A learner can choose a different format in the practice view; this overrides the suggestion for that session. Reading style and text/content scale are editable in the learner view and applied to the active experience.
+
+## Deployment preparation
+
+- Deploy `frontend` to Vercel or Netlify and set `VITE_API_URL` to the deployed backend HTTPS URL.
+- The Render Blueprint sets `DILI_ENVIRONMENT=production` and generates `JWT_SECRET`. Keep the generated secret private.
+- Set `CORS_ORIGINS` to the exact deployed frontend origin(s); wildcard origins are rejected in production.
+- Set `DATABASE_URL` to a persistent PostgreSQL URL. Startup rejects SQLite in production.
+- The service start command is `uvicorn main:app --host 0.0.0.0 --port $PORT`.
+- Keep secrets in the hosting provider's environment settings, never in frontend source.
+
+## Important production limitations
+
+This project remains a functional prototype, not a production-ready service for real student records. It now has email/password accounts, short-lived bearer tokens, password hashing, and account-scoped learner access. However, account registration is open and there is no email verification, password recovery, MFA, login rate limiting, role-based access, teacher/guardian roles, or consent workflow. Classroom management, curriculum authoring, a conversational learning assistant, and learner data export/deletion controls are also not implemented. The frontend keeps bearer tokens in session storage; an XSS vulnerability could expose an active token. The practice bank is only six sample mathematics questions. Audio is a format preference; speech synthesis and transcription are not wired.
+
+The deployment template is preparation only: no service has been provisioned and no deployed migration or production smoke test has been performed. Existing legacy learner rows receive an unassigned `owner_id` during migration and are not visible through account-scoped routes; do not reuse a database with learner records until ownership has been migrated deliberately. Before real-student use, add verified account recovery and abuse controls, role/consent workflows, data export/deletion, encryption and backups, audit logging, and independent accessibility, privacy, and security reviews. Use fictional data only until then; do not enter sensitive real learner information.
